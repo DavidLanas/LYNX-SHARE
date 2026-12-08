@@ -17658,6 +17658,7 @@ TEST (fl_low_lifter_matches_fl_engine)
 #include "Design168qTests.inc"
 #include "FirstRun167vTests.inc"
 #include "LoopStarter168bTests.inc"
+#include "LynxGrooveTests.inc"
 #include "Rec168kTests.inc"
 #include "FlPaths124Tests.inc"
 #include "Auto125Tests.inc"

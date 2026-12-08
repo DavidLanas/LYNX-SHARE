@@ -783,11 +783,18 @@ void currentFieldsAllowlist()
     rich.muteRunsEffects = rich.patternClipTakeover = rich.mutedInsertsSkip = rich.flPluginLevels = rich.loopOff = true;
     rich.tempoViewLow = 90.0;
     rich.tempoViewHigh = 150.0;
+    // round 190wd: a LYNX Groove pattern's settings travel in the document (absent on every pattern saved before)
+    rich.patterns[0].grooveGenre = "trap";
+    rich.patterns[0].grooveSeed = "verano";
+    rich.patterns[0].grooveMods = 3;
+    rich.patterns[0].grooveDensity = 67;
+    rich.patterns[0].grooveAccent = 33;
     rich.clipGrid.emplace();
     rich.clipGrid->scenes.emplace_back();
     rich.clipGrid->scenes[0].beatsPerBar = 6;
     rich.clipGrid->scenes[0].beatUnit = 8;
     const auto document = json (ProjectFile::toJsonExact (rich).toRawUTF8());
+    check (! ProjectFile::toJson (base).contains ("grooveGenre"), "A pattern that is not LYNX Groove writes its settings");
     const auto accepted = remote_document::stage (base, addValue ("", document));
     const auto& p = accepted.channels[1].plugin;
     check (p.mpe && ! p.processInactive && p.pinned && p.velocityMode == prefs::pluginVelocityFixed && p.fixedVelocity == 90
@@ -797,14 +804,19 @@ void currentFieldsAllowlist()
            && accepted.mixer[1].effects[0].goalAmount == 0.234567896f && accepted.mixer[1].effects[0].look == 1
            && accepted.beatUnit == 8 && accepted.muteRunsEffects && accepted.flPluginLevels && accepted.loopOff
            && accepted.tempoViewHigh == 150.0 && accepted.clipGrid->scenes[0].beatUnit == 8
-           && accepted.channels[2].patcher.isRack() && accepted.grooves == base.grooves,
+           && accepted.channels[2].patcher.isRack() && accepted.grooves == base.grooves
+           && accepted.patterns[0].grooveGenre == "trap" && accepted.patterns[0].grooveSeed == "verano"
+           && accepted.patterns[0].grooveMods == 3 && accepted.patterns[0].grooveDensity == 67
+           && accepted.patterns[0].grooveAccent == 33,
            "Allowlist refused or discarded a field added since it was written");
     const auto edited = remote_document::stage (accepted, json (R"([
         {"op":"replace","path":"/channels/1/plugin/fixedVelocity","value":64},
         {"op":"replace","path":"/channels/2/name","value":"Keys rack"},
+        {"op":"replace","path":"/patterns/0/grooveSeed","value":"otono"},
         {"op":"replace","path":"/bpm","value":128}
     ])"));
-    check (edited.channels[1].plugin.fixedVelocity == 64 && edited.channels[2].name == "Keys rack" && edited.bpm == 128.0,
+    check (edited.channels[1].plugin.fixedVelocity == 64 && edited.channels[2].name == "Keys rack"
+           && edited.patterns[0].grooveSeed == "otono" && edited.bpm == 128.0,
            "An edit next to read-only plugin, rack or groove data was refused");
     for (const auto& [path, value] : { std::pair { "/channels/1/plugin/playedBy", juce::var (8) },
                                        std::pair { "/channels/1/plugin/values", json ("[0, 0.25]") },

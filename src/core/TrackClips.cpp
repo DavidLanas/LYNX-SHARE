@@ -346,6 +346,8 @@ bool sameContent (const Pattern& a, const Pattern& b) noexcept
 {
     return a.notes == b.notes && a.setLength() == b.setLength() && a.events == b.events && a.loopOn == b.loopOn && a.loopMode == b.loopMode
            && a.channelLoops == b.channelLoops && a.markers == b.markers && a.loopStarterGenre == b.loopStarterGenre
+           && a.grooveGenre == b.grooveGenre && a.grooveSeed == b.grooveSeed && a.grooveMods == b.grooveMods
+           && a.grooveDensity == b.grooveDensity && a.grooveAccent == b.grooveAccent
            && a.autoNotes == b.autoNotes; // (round 190ow)
 }
 

@@ -2082,6 +2082,12 @@ struct Pattern
     // round 168g): plain markers, time signature changes, Loop length (11), Pattern length (6)... sorted by tick
     std::vector<Marker> markers;
     std::string loopStarterGenre; // FL's Loop Starter genre of this pattern (round 168b); "" = no Loop Starter
+    // LYNX Groove (round 190wd, core/LynxGroove.h): the genre, seed and settings the pattern was generated from, so a
+    // saved project reopens on the same beat and a later round regenerates it without storing the notes twice.
+    // grooveGenre "" = not a LYNX Groove pattern (every pattern saved before). The bars come from lengthTicks.
+    std::string grooveGenre, grooveSeed;
+    std::uint32_t grooveMods = 0;              // LynxGroove's modifier bits (LynxGroove.h)
+    int grooveDensity = 50, grooveAccent = 50; // 0..100 (50 = as written in the genre)
     // FL's steps and notes of the automation clip channels (round 190ow, details DE-123; core/RackAutomation.h): each one
     // starts its automation clip from the clip's start and plays it while the note is held (FL's manual, "Triggering").
     // Note::channel is the index into Song::automations, never a channel; sorted by start. Kept apart from `notes`, so

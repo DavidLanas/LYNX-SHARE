@@ -13,6 +13,7 @@
 
 #include "core/ClipLauncher.h"
 #include "core/Groove.h"
+#include "core/LynxGroove.h" // round 190wd: a pattern's LYNX Groove settings (allModifiers)
 #include "core/PatternBlocks.h"
 #include "core/SessionIds.h"
 
@@ -3235,6 +3236,15 @@ juce::String toJson (const Song& song, bool stampVersion)
             o->setProperty ("trackClip", true);
         if (! p.loopStarterGenre.empty()) // FL's Loop Starter genre (round 168b)
             o->setProperty ("loopStarterGenre", str (p.loopStarterGenre));
+        // LYNX Groove (round 190wd): the settings that regenerate the pattern; the notes travel as usual
+        if (! p.grooveGenre.empty())
+        {
+            o->setProperty ("grooveGenre", str (p.grooveGenre));
+            o->setProperty ("grooveSeed", str (p.grooveSeed));
+            o->setProperty ("grooveMods", (int) p.grooveMods);
+            o->setProperty ("grooveDensity", p.grooveDensity);
+            o->setProperty ("grooveAccent", p.grooveAccent);
+        }
         if (p.loopMode != RackLoopMode::steps)
             o->setProperty ("loopMode", (int) p.loopMode);
         if (! p.channelLoops.empty())
@@ -4362,6 +4372,12 @@ std::optional<Song> fromJsonImpl (const juce::String& json, juce::String& error,
             pattern.trackClip = (bool) p.getProperty ("trackClip", false); // (round 190ne)
             pattern.draftLength = pattern.lengthTicks > 0 && (bool) p.getProperty ("draftLength", false); // (round 190uf)
             pattern.loopStarterGenre = p.getProperty ("loopStarterGenre", "").toString().toStdString();
+            // LYNX Groove (round 190wd): a project before this round has none, so it stays an ordinary pattern
+            pattern.grooveGenre = p.getProperty ("grooveGenre", "").toString().toStdString();
+            pattern.grooveSeed = p.getProperty ("grooveSeed", "").toString().toStdString();
+            pattern.grooveMods = (std::uint32_t) juce::jlimit (0, (int) lynx::lyngroove::allModifiers, (int) p.getProperty ("grooveMods", 0));
+            pattern.grooveDensity = juce::jlimit (0, 100, (int) p.getProperty ("grooveDensity", 50));
+            pattern.grooveAccent = juce::jlimit (0, 100, (int) p.getProperty ("grooveAccent", 50));
             pattern.loopMode = (RackLoopMode) juce::jlimit (1, 3, (int) p.getProperty ("loopMode", 1));
             if (auto* loops = p["channelLoops"].getArray())
                 for (const auto& l : *loops)

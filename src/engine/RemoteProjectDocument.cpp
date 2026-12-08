@@ -176,7 +176,8 @@ const DocumentFields& editableDocumentFields (DocumentShape shape)
         add (S::busHead, "bus gain");
         add (S::busHead, "head", S::effect);
         add (S::standIn, "pattern loop path hash length plugin by");
-        add (S::pattern, "name uid length colour loopOn loopStarterGenre loopMode channelLoops markers notes autoNotes"); // (autoNotes: round 190ow)
+        add (S::pattern, "name uid length colour loopOn loopStarterGenre loopMode channelLoops markers notes autoNotes "
+                         "grooveGenre grooveSeed grooveMods grooveDensity grooveAccent"); // (autoNotes: round 190ow; groove*: round 190wd)
         add (S::pattern, "events", S::events, true);
         add (S::events, "target events");
         add (S::automation, "name uid target points source curve lfo lfoFl recordLive colour tempoMarkers rackSlot range muted"); // (range, muted: round 190ow)

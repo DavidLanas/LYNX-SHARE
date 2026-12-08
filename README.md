@@ -814,7 +814,8 @@ cmake --build build
 ```
 Optional switches for a quicker build from source (a package, a local try-out): `-DLYNX_BUILD_TESTS=OFF` leaves out the
 test executables (`lynx_tests` and the other `lynx_*_tests`, and their ctest entries), `-DLYNX_BUILD_TOOLS=OFF` leaves out
-the developer tools (`flpdump`, `renderwav`, `modrender`, `perfbench`, `nativebench`, `recbench`, `physmodrender`), and
+the developer tools (`flpdump`, `renderwav`, `modrender`, `perfbench`, `nativebench`, `recbench`, `physmodrender`,
+`groovewrite`), and
 `-DLYNX_LTO=OFF` links the app without link-time optimisation (the longest single link, at the price of a somewhat slower
 LYNX). All three only change what is built: the app is the same program. `LYNX_BUILD_TESTS` and `LYNX_BUILD_TOOLS` are ON
 by default, so a plain configure builds everything as before.

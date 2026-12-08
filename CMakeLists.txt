@@ -164,6 +164,10 @@ add_library(lynx_core STATIC
     src/core/MidiSync.cpp
     src/core/ThemePalette.cpp
     src/core/LoopStarter.cpp
+    # LYNX Groove, the seed-driven drum engine beside the FL-exact Loop Starter (round 190wc), and its Song side (190wd)
+    src/core/LynxGroove.cpp
+    src/core/LynxGrooveGenres.cpp
+    src/core/LynxGrooveSong.cpp
     src/core/SimpleTracks.cpp
     src/core/SimplePads.cpp
     src/core/SimpleSteps.cpp
@@ -542,7 +546,7 @@ target_link_libraries(lynx_core PUBLIC vorbis_decoder)
 # Developer-only executables. Both default ON (CI and the release builds use them); a package build from source can
 # switch them off to skip their links: -DLYNX_BUILD_TESTS=OFF -DLYNX_BUILD_TOOLS=OFF (issue #368). The app is unaffected.
 option(LYNX_BUILD_TESTS "Build the test executables (lynx_tests, lynx_remote_*_tests, lynx_crossclipboard_tests) and register them with ctest" ON)
-option(LYNX_BUILD_TOOLS "Build the developer tools (flpdump, renderwav, modrender, perfbench, nativebench, recbench, physmodrender)" ON)
+option(LYNX_BUILD_TOOLS "Build the developer tools (flpdump, renderwav, modrender, perfbench, nativebench, recbench, physmodrender, groovewrite)" ON)
 
 if(LYNX_BUILD_TESTS)
 add_executable(lynx_tests tests/tests.cpp)
@@ -582,6 +586,10 @@ target_link_libraries(recbench PRIVATE lynx_core)
 # LYNX Model (round 190ni): renders notes for the timbre score / calibration and measures the cost per voice
 add_executable(physmodrender tools/physmodrender.cpp)
 target_link_libraries(physmodrender PRIVATE lynx_core)
+
+# "LYNX Groove" auditioned without the app (round 190wc): lists the genres and writes a seed's pattern as a .mid
+add_executable(groovewrite tools/groovewrite.cpp)
+target_link_libraries(groovewrite PRIVATE lynx_core)
 endif()
 
 if(LYNX_BUILD_TESTS)

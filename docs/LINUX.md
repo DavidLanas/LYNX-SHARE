@@ -151,7 +151,7 @@ cmake --build build --target LYNX
 - `LYNX_BUILD_TESTS=OFF` skips the test executables (`lynx_tests`, `lynx_remote_*_tests`, `lynx_crossclipboard_tests`) and
   their ctest entries.
 - `LYNX_BUILD_TOOLS=OFF` skips the developer tools (`flpdump`, `renderwav`, `modrender`, `perfbench`, `nativebench`,
-  `recbench`, `physmodrender`).
+  `recbench`, `physmodrender`, `groovewrite`).
 - `LYNX_LTO=OFF` links the app without link-time optimisation, the other long link; the program is a little slower.
 
 The first two are ON by default. None of them changes what the app does.
