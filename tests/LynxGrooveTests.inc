@@ -558,3 +558,153 @@ TEST (lyngroove190wd_song_library)
     CHECK (std::string (kitCategory (tomMid)) == "tom" && std::string (kitCategory (tambourine)) == "shaker");
     CHECK (std::string (kitCategory (congaHigh)) == "hand drums" && std::string (kitCategory (guiro)) == "percussion");
 }
+
+// Round 190we: in-place regeneration. Changing the seed, density, accent, modifiers, bars or genre of a LYNX Groove
+// pattern rewrites the same pattern (its name, index, clips and channel list follow the beat) and keeps one channel per
+// piece, with its own sample and mixer settings.
+TEST (lyngroove190we_song_regenerate)
+{
+    using namespace lynx::lyngroove;
+    const auto& set = lyngroovetest::genres();
+    const auto spec = lyngroovetest::specOf ("trap", "verano", 2, 55, 60, modFill);
+
+    lynx::Song song;
+    song.mixer.resize (5);
+    const auto p = apply (song, spec, set);
+    const auto patterns = (int) song.patterns.size();
+    const auto name = song.patterns[(std::size_t) p].name;
+    const auto notes = song.patterns[(std::size_t) p].notes;
+
+    // the channels are the pieces the beat plays, one each, all marked with the pattern
+    const auto checkChannels = [&] (const Spec& settings) {
+        const auto cells = generate (settings, set);
+        std::array<int, pieceCount> rows {};
+        rows.fill (0);
+        for (const auto& c : song.channels)
+            if (c.groovePattern == p)
+            {
+                CHECK (c.groovePiece >= 0 && c.groovePiece < pieceCount);
+                ++rows[(std::size_t) c.groovePiece];
+            }
+        for (int piece = 0; piece < pieceCount; ++piece)
+        {
+            bool used = false;
+            for (int i = 0; i < cells.steps(); ++i)
+                used = used || cells.cell[(std::size_t) piece][(std::size_t) i].on();
+            CHECK (rows[(std::size_t) piece] == (used ? 1 : 0));
+        }
+    };
+    checkChannels (spec);
+
+    // the same settings: the same pattern, notes and channels
+    CHECK (regenerate (song, p, spec, set));
+    CHECK ((int) song.patterns.size() == patterns && song.patterns[(std::size_t) p].name == name);
+    CHECK (song.patterns[(std::size_t) p].notes == notes);
+    checkChannels (spec);
+
+    // another seed: same pattern, other notes
+    auto other = spec;
+    other.seed = "invierno";
+    CHECK (regenerate (song, p, other, set));
+    CHECK ((int) song.patterns.size() == patterns && song.patterns[(std::size_t) p].name == name);
+    CHECK (song.patterns[(std::size_t) p].grooveSeed == "invierno");
+    CHECK (song.patterns[(std::size_t) p].notes != notes);
+    checkChannels (other);
+
+    // the notes stay inside the pattern, and the bars reach the notes' end
+    auto longer = other;
+    longer.bars = 3;
+    CHECK (regenerate (song, p, longer, set));
+    CHECK (song.patterns[(std::size_t) p].lengthTicks == (std::int64_t) 3 * stepsPerBar * lynx::ticksPerStep);
+    CHECK (! song.patterns[(std::size_t) p].notes.empty());
+    for (const auto& n : song.patterns[(std::size_t) p].notes)
+        CHECK (n.start >= 0 && n.start < song.patterns[(std::size_t) p].lengthTicks && n.length >= 1
+               && n.start + n.length <= song.patterns[(std::size_t) p].lengthTicks);
+    checkChannels (longer);
+
+    // density and accent are the pattern's too, and a genre change rewrites the beat
+    auto sparse = longer;
+    sparse.density = 5;
+    sparse.accent = 90;
+    CHECK (regenerate (song, p, sparse, set));
+    CHECK (song.patterns[(std::size_t) p].grooveDensity == 5 && song.patterns[(std::size_t) p].grooveAccent == 90);
+    checkChannels (sparse);
+    auto jazz = lyngroovetest::specOf ("jazz", "noche", 2, 50, 50, 0);
+    CHECK (regenerate (song, p, jazz, set));
+    CHECK (song.patterns[(std::size_t) p].grooveGenre == "jazz" && song.patterns[(std::size_t) p].grooveSeed == "noche");
+    CHECK (song.patterns[(std::size_t) p].grooveMods == 0u && song.bpm == 138.0);
+    checkChannels (jazz);
+
+    // the settings read back after every rewrite
+    const auto back = specOf (song.patterns[(std::size_t) p], set);
+    CHECK (back.has_value());
+    if (back)
+        CHECK (back->seed == "noche" && back->density == 50 && back->accent == 50 && back->bars == 2);
+
+    // a plain pattern is not regenerated, and its channels are left alone
+    lynx::Song plain;
+    plain.mixer.resize (5);
+    CHECK (! regenerate (plain, 0, spec, set));
+    lynx::ChannelDef def;
+    plain.channels.push_back (def);
+    CHECK (! regenerate (plain, 0, spec, set) && plain.channels.front().groovePattern == -1);
+
+    // deleting the beat frees its channels (they play on as ordinary channels)
+    const auto channelsBefore = (int) song.channels.size();
+    int marked = 0;
+    for (const auto& c : song.channels)
+        marked += c.groovePattern == p ? 1 : 0;
+    CHECK (marked > 0 && marked <= channelsBefore);
+    song.removePattern (p);
+    for (const auto& c : song.channels)
+        CHECK (c.groovePattern != p);
+    CHECK (plain.channels.empty() || plain.channels.front().groovePiece == -1);
+}
+
+// Round 190we: "Send to Playlist" places a clip of the beat on a free track; the pattern stays the engine's (its channels
+// keep their markers and regenerating it rewrites what the clip plays).
+TEST (lyngroove190we_song_send_to_playlist)
+{
+    using namespace lynx::lyngroove;
+    const auto& set = lyngroovetest::genres();
+    const auto spec = lyngroovetest::specOf ("house", "hola", 2);
+
+    lynx::Song song;
+    song.mixer.resize (5);
+    const auto p = apply (song, spec, set);
+    const auto length = song.patterns[(std::size_t) p].effectiveLength (song.meter());
+    int grooveChannels = 0;
+    for (const auto& c : song.channels)
+        grooveChannels += c.groovePattern == p ? 1 : 0;
+
+    CHECK (sendToPlaylist (song, p, 0) == 0);
+    CHECK ((int) song.playlist.size() == 1);
+    if (! song.playlist.empty())
+    {
+        CHECK (song.playlist.front().kind == lynx::ClipKind::pattern && song.playlist.front().pattern == p
+               && song.playlist.front().track == 0 && song.playlist.front().start == 0 && song.playlist.front().length == length);
+    }
+    // unlike the Loop Starter, the beat stays editable: its settings and channel markers are kept
+    CHECK (! song.patterns[(std::size_t) p].grooveGenre.empty());
+    int stillGroove = 0;
+    for (const auto& c : song.channels)
+        stillGroove += c.groovePattern == p ? 1 : 0;
+    CHECK (stillGroove == grooveChannels);
+
+    // a second clip over the same span goes on the next free track
+    CHECK (sendToPlaylist (song, p, 0) == 1);
+    CHECK ((int) song.playlist.size() == 2);
+    if (song.playlist.size() == 2)
+        CHECK (song.playlist[1].track == 1 && song.playlist[1].start == 0 && song.playlist[1].pattern == p);
+
+    // regenerating afterwards still writes the pattern the clips play
+    auto other = spec;
+    other.seed = "otra";
+    CHECK (regenerate (song, p, other, set));
+    CHECK (song.patterns[(std::size_t) p].grooveSeed == "otra");
+
+    // not a LYNX Groove pattern: nothing to send
+    lynx::Song plain;
+    plain.mixer.resize (5);
+    CHECK (sendToPlaylist (plain, 0, 0) == -1 && plain.playlist.empty());
+}

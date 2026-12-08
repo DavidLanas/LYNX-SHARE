@@ -115,7 +115,7 @@ const DocumentFields& editableDocumentFields (DocumentShape shape)
         add (S::info, "url showOnOpen created workSeconds", S::readOnly);
         add (S::channel, "name instrument volume pan muted ghostHidden soloLock zipped sample controllerState pluginState modelParams zones "
              "mixer maxPolyphony colour group swingMix arp cut keyRegion receiveFrom icon editorScale flWrapperFlags loopStarter uid "
-             "cutOthersOnly cutAtNoteEnd simplePad engineRev smartDisable"); // (engineRev: natives190kj, rollup step 6; smartDisable: round 190ok)
+             "cutOthersOnly cutAtNoteEnd simplePad engineRev smartDisable groove"); // (engineRev: natives190kj, rollup step 6; smartDisable: round 190ok; groove: round 190we)
         add (S::channel, "deactivated"); // (round 190op, P4)
         add (S::channel, "freeze trackFreeze", S::readOnly); // (rendered stems: files LYNX wrote, and the live channel)
         add (S::channel, "plugin", S::plugin);

@@ -280,6 +280,13 @@ void Song::removePattern (int index)
         else if (c.loopStarterPattern > index)
             --c.loopStarterPattern;
 
+    // LYNX Groove channels too (round 190we): the beat is gone, they play on as ordinary channels
+    for (auto& c : channels)
+        if (c.groovePattern == index)
+            c.groovePattern = -1, c.groovePiece = -1;
+        else if (c.groovePattern > index)
+            --c.groovePattern;
+
     if (currentPattern > index)
         --currentPattern;
     keepOnePattern(); // (the last one: an empty "Pattern 1" stays, as in FL)

@@ -769,6 +769,8 @@ void currentFieldsAllowlist()
     rich.channels[0].cutAtNoteEnd = true;
     rich.channels[0].simplePad = { 3, 1, 0.25f, 0.5f, 1, 2 };
     rich.channels[0].editorScale = 150; // (rollup 0.1.28: round 190he's per-channel window Scaling, editable)
+    rich.channels[0].groovePattern = 0; // (round 190we: a LYNX Groove channel's beat and piece)
+    rich.channels[0].groovePiece = 2;
     rich.mixer[1].sends[0].pre = true;
     rich.mixer[1].chainBlend = 0.123456791f;
     rich.mixer[1].chainPreset = "Vocal";
@@ -800,6 +802,7 @@ void currentFieldsAllowlist()
     check (p.mpe && ! p.processInactive && p.pinned && p.velocityMode == prefs::pluginVelocityFixed && p.fixedVelocity == 90
            && p.inputs == plugin.inputs && p.playedBy == 7 && p.values == hosted.plugin.values
            && accepted.channels[0].cutOthersOnly && accepted.channels[0].cutAtNoteEnd && accepted.channels[0].simplePad == rich.channels[0].simplePad && accepted.channels[0].editorScale == 150
+           && accepted.channels[0].groovePattern == 0 && accepted.channels[0].groovePiece == 2
            && accepted.mixer[1].sends[0].pre && accepted.mixer[1].chainBlend == 0.123456791f && accepted.mixer[1].chainPreset == "Vocal" && accepted.mixer[1].slotRows == 14
            && accepted.mixer[1].effects[0].goalAmount == 0.234567896f && accepted.mixer[1].effects[0].look == 1
            && accepted.beatUnit == 8 && accepted.muteRunsEffects && accepted.flPluginLevels && accepted.loopOff
@@ -812,10 +815,12 @@ void currentFieldsAllowlist()
     const auto edited = remote_document::stage (accepted, json (R"([
         {"op":"replace","path":"/channels/1/plugin/fixedVelocity","value":64},
         {"op":"replace","path":"/channels/2/name","value":"Keys rack"},
+        {"op":"replace","path":"/channels/0/groove","value":[1,3]},
         {"op":"replace","path":"/patterns/0/grooveSeed","value":"otono"},
         {"op":"replace","path":"/bpm","value":128}
     ])"));
     check (edited.channels[1].plugin.fixedVelocity == 64 && edited.channels[2].name == "Keys rack"
+           && edited.channels[0].groovePattern == 1 && edited.channels[0].groovePiece == 3
            && edited.patterns[0].grooveSeed == "otono" && edited.bpm == 128.0,
            "An edit next to read-only plugin, rack or groove data was refused");
     for (const auto& [path, value] : { std::pair { "/channels/1/plugin/playedBy", juce::var (8) },

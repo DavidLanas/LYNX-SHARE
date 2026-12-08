@@ -219,9 +219,13 @@ void forEachPatternRef (Song& song, const IndexFn& fn)
         for (auto& b : list)
             fn (b.pattern);
     });
-    for (auto& c : song.channels) // a Loop Starter channel's pattern (round 168b)
+    for (auto& c : song.channels) // a Loop Starter or LYNX Groove channel's pattern (rounds 168b, 190we)
+    {
         if (c.loopStarterPattern >= 0)
             fn (c.loopStarterPattern);
+        if (c.groovePattern >= 0)
+            fn (c.groovePattern);
+    }
     fn (song.currentPattern);
 }
 

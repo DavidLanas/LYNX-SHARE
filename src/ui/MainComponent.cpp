@@ -119,6 +119,7 @@
 #include "ui/ShotShowing.h"
 #include "ui/HelixEditor.h"
 #include "ui/LoopStarterWindow.h"
+#include "ui/LynxGrooveWindow.h"
 #include "ui/WindowOwner.h"
 
 #include "engine/PluginSandbox.h"
@@ -13110,6 +13111,7 @@ juce::PopupMenu MainComponent::buildBarMenu (int barIndex, const juce::String&)
         });
         menu.addItem (tr ("Plugin performance monitor..."), [this] { showPluginMonitor (engine); });
         menu.addItem (tr ("Modulators..."), [this] { openModulators (engine); }); // round 177b: LYNX's own (FL has none)
+        menu.addItem (tr ("LYNX Groove..."), [this] { lyngrooveui::open (engine); }); // round 190we: a seed-driven drum engine
         // round 190vj (LYNX's own, 0.1.34 block C): tempo, key, Camelot, length and loudness of a file, and audio from a link
         menu.addItem (tr ("Analyse sample...") + shortcutText ("tools.analyseSample"), [this] { openAnalyseSample ({}); });
         menu.addItem (tr ("Get audio from a link..."), [this] { analysesample::openForLink (engine); });

@@ -854,6 +854,7 @@ if(LYNX_BUILD_APP)
         src/ui/TempoTapper.cpp
         src/ui/TempoDetectionDialog.cpp
         src/ui/LoopStarterWindow.cpp
+        src/ui/LynxGrooveWindow.cpp
         src/ui/SimpleWorkflow.cpp
         src/ui/LoopInfo.cpp
         src/ui/AnalyseSample.cpp

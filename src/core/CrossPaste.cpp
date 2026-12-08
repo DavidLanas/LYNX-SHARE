@@ -91,6 +91,8 @@ ChannelDef arriving (ChannelDef c)
     c.loopStarterPattern = -1;
     c.loopStarterSlot.clear();
     c.loopStarterCategory.clear();
+    c.groovePattern = -1; // (round 190we: not a LYNX Groove channel of the new project)
+    c.groovePiece = -1;
     return c;
 }
 

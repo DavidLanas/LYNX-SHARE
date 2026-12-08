@@ -2169,6 +2169,8 @@ juce::var channelToVar (const ChannelDef& c)
         o->setProperty ("flOrigin", flOriginToVar (c.flOrigin));
     if (c.loopStarterPattern >= 0) // FL's Loop Starter (round 168b): [pattern, slot, category, locked]
         o->setProperty ("loopStarter", juce::Array<juce::var> { c.loopStarterPattern, str (c.loopStarterSlot), str (c.loopStarterCategory), c.loopStarterLocked });
+    if (c.groovePattern >= 0) // LYNX Groove (round 190we): [pattern, piece]
+        o->setProperty ("groove", juce::Array<juce::var> { c.groovePattern, c.groovePiece });
     if (c.simplePad.index >= 0) // round 190fo: a Simple Sampler track's pad: [index, mode, tone, release, group, colour]
         o->setProperty ("simplePad", juce::Array<juce::var> { c.simplePad.index, (int) c.simplePad.mode, c.simplePad.tone, c.simplePad.release,
                                                              c.simplePad.group, c.simplePad.colour });
@@ -2534,6 +2536,11 @@ ChannelDef channelFromVar (const juce::var& c, const Song& song)
         def.loopStarterSlot = ls[1].toString().toStdString();
         def.loopStarterCategory = ls[2].toString().toStdString();
         def.loopStarterLocked = (bool) ls[3];
+    }
+    if (const auto& g = c["groove"]; g.isArray() && g.size() >= 2 && (int) g[0] >= 0) // round 190we
+    {
+        def.groovePattern = (int) g[0];
+        def.groovePiece = juce::jlimit (0, lynx::lyngroove::pieceCount - 1, (int) g[1]);
     }
     if (const auto& region = c["keyRegion"]; region.isArray() && region.size() >= 2)
     {

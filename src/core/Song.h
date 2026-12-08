@@ -1138,6 +1138,11 @@ struct ChannelDef
     int loopStarterPattern = -1;
     std::string loopStarterSlot, loopStarterCategory;
     bool loopStarterLocked = false;
+    // LYNX Groove (round 190we, core/LynxGrooveSong.h): a channel the engine made for the pattern `groovePattern`
+    // (-1 = not a LYNX Groove channel), playing piece `groovePiece` of the 25. Regenerating the beat rewrites its notes
+    // in place and keeps the channel, its sample and its mixer settings; deleting the pattern makes it an ordinary channel.
+    int groovePattern = -1;
+    int groovePiece = -1;
     FlOrigin flOrigin;    // imported from FL: the original generator (round 171e)
     // Round 190fo (core/SimplePads.h): a pad of a Simple Sampler track (16 pads, one Sampler channel each, in one group
     // through one insert). index −1 = not a pad. The pad's own settings that a Sampler channel has no field for; the

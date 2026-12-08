@@ -46,6 +46,8 @@ inline Result replace (const Song& source, int index, ChannelDef generator)
     generator.loopStarterSlot = previous.loopStarterSlot;
     generator.loopStarterCategory = previous.loopStarterCategory;
     generator.loopStarterLocked = previous.loopStarterLocked;
+    generator.groovePattern = previous.groovePattern;
+    generator.groovePiece = previous.groovePiece;
     auto next = source;
     replaceGenerator (next, index, std::move (generator));
     return { std::move (next), index };

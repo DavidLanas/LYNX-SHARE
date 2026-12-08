@@ -16,10 +16,14 @@ struct Result { Song song; int index; };
 inline void shiftLoopStarterPatterns (Song& song, int index)
 {
     // RackOps already shifts clips and Pattern Blocks and selects the insertion.
-    // Loop Starter ownership is the remaining pattern reference (SessionIds.cpp).
+    // Loop Starter and LYNX Groove ownership are the remaining pattern references (SessionIds.cpp).
     for (auto& channel : song.channels)
+    {
         if (channel.loopStarterPattern >= index)
             ++channel.loopStarterPattern;
+        if (channel.groovePattern >= index)
+            ++channel.groovePattern;
+    }
 }
 
 inline void validateName (const std::optional<std::string>& name)

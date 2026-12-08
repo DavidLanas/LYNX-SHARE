@@ -227,7 +227,10 @@ std::vector<int> uses (const Song& song)
             add (b.pattern);
     });
     for (const auto& c : song.channels)
+    {
         add (c.loopStarterPattern);
+        add (c.groovePattern);
+    }
     return n;
 }
 
@@ -296,7 +299,10 @@ int adopt (Song& song, int track)
             elsewhere (b.pattern);
     });
     for (const auto& c : song.channels)
+    {
         elsewhere (c.loopStarterPattern);
+        elsewhere (c.groovePattern);
+    }
     int made = 0;
     for (int p = 0; p < (int) song.patterns.size(); ++p)
     {
@@ -383,8 +389,12 @@ int mergeIdentical (Song& song)
                 b.pattern = target[(std::size_t) b.pattern];
     });
     for (auto& c : song.channels)
+    {
         if (c.loopStarterPattern >= 0 && c.loopStarterPattern < n)
             c.loopStarterPattern = target[(std::size_t) c.loopStarterPattern];
+        if (c.groovePattern >= 0 && c.groovePattern < n)
+            c.groovePattern = target[(std::size_t) c.groovePattern];
+    }
     if (song.currentPattern >= 0 && song.currentPattern < n)
         song.currentPattern = target[(std::size_t) song.currentPattern];
     std::sort (duplicates.begin(), duplicates.end());

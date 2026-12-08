@@ -289,9 +289,13 @@ std::vector<int> unusedPatterns (const Song& song)
             if (b.pattern >= 0 && b.pattern < (int) used.size())
                 used[(std::size_t) b.pattern] = 1;
     });
-    for (const auto& c : song.channels) // a Loop Starter channel plays from its pattern
+    for (const auto& c : song.channels) // a Loop Starter or LYNX Groove channel plays from its pattern
+    {
         if (c.loopStarterPattern >= 0 && c.loopStarterPattern < (int) used.size())
             used[(std::size_t) c.loopStarterPattern] = 1;
+        if (c.groovePattern >= 0 && c.groovePattern < (int) used.size())
+            used[(std::size_t) c.groovePattern] = 1;
+    }
     std::vector<int> out;
     for (int p = 0; p < (int) used.size(); ++p)
         if (! used[(std::size_t) p])
@@ -343,8 +347,12 @@ void reorderPatterns (Song& song, const std::vector<int>& order)
         patternblocks::normalize (list, n);
     });
     for (auto& c : song.channels)
+    {
         if (c.loopStarterPattern >= 0)
             c.loopStarterPattern = remap (c.loopStarterPattern);
+        if (c.groovePattern >= 0)
+            c.groovePattern = remap (c.groovePattern);
+    }
     song.currentPattern = remap (song.currentPattern);
 }
 
@@ -458,8 +466,12 @@ int mergeIdenticalPatterns (Song& song)
         patternblocks::normalize (list, count);
     });
     for (auto& c : song.channels)
+    {
         if (c.loopStarterPattern >= 0 && c.loopStarterPattern < count)
             c.loopStarterPattern = target[(std::size_t) c.loopStarterPattern];
+        if (c.groovePattern >= 0 && c.groovePattern < count)
+            c.groovePattern = target[(std::size_t) c.groovePattern];
+    }
     if (song.currentPattern >= 0 && song.currentPattern < count)
         song.currentPattern = target[(std::size_t) song.currentPattern];
     return deletePatterns (song, duplicates);

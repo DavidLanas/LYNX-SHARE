@@ -213,6 +213,8 @@ Song decode (U&& u)
         kids.erase (std::remove_if (kids.begin(), kids.end(), [&] (int k) { return ! has (channelAt, k); }), kids.end());
         if (c.loopStarterPattern >= 0 && ! has (patternAt, c.loopStarterPattern))
             c.loopStarterPattern = -1;
+        if (c.groovePattern >= 0 && ! has (patternAt, c.groovePattern))
+            c.groovePattern = -1, c.groovePiece = -1;
     }
     s.removeDeadMidiLinks();
 
