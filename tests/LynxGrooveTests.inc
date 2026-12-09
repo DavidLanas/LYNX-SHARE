@@ -3,6 +3,7 @@
 // the original, so a change in the tables, the draws, the mods or the humanisation shows up here.
 #include "core/LynxGroove.h"
 #include "core/LynxGrooveSong.h"
+#include "core/LynxGrooveController.h"
 
 #include <algorithm>
 #include <cmath>
@@ -707,4 +708,87 @@ TEST (lyngroove190we_song_send_to_playlist)
     lynx::Song plain;
     plain.mixer.resize (5);
     CHECK (sendToPlaylist (plain, 0, 0) == -1 && plain.playlist.empty());
+}
+
+// Round 190mg: the MK3 Groove Machine bridge (the controller side of the MK3 -> groove integration): the controller's
+// CCs and pads are read into state and turned into the groove's commands while the groove mode is on.
+TEST (lyngroove190mg_mk3_bridge)
+{
+    using namespace lynx::lyngroove;
+    Mk3Bridge bridge;
+    CHECK (! bridge.grooveMode ());
+    CHECK (bridge.subMode () == GrooveSubMode::pad);
+    CHECK (bridge.mode () == Mk3Mode::session);
+    bridge.setGrooveMode (true);
+    CHECK (bridge.grooveMode ());
+    CHECK (bridge.subMode () == GrooveSubMode::pad);
+    CHECK (bridge.mode () == Mk3Mode::session);
+    bridge.setGrooveMode (false);
+    CHECK (! bridge.grooveMode ());
+    CHECK (bridge.subMode () == GrooveSubMode::pad);
+}
+
+TEST (lyngroove190mg_mk3_cc)
+{
+    using namespace lynx::lyngroove;
+    Mk3Bridge bridge;
+    bridge.setGrooveMode (true);
+    // the slider is the groove master's volume
+    const auto master = bridge.handleCc (Mk3Bridge::ccSlider, 127);
+    CHECK (master.size() == 1);
+    CHECK (master.front ().kind == Mk3Command::Kind::grooveMasterVolume);
+    CHECK (master.front ().value > 0.99f);
+    // play / stop
+    CHECK (bridge.handleCc (Mk3Bridge::ccPlay, 127).front ().kind == Mk3Command::Kind::play);
+    CHECK (bridge.handleCc (Mk3Bridge::ccStop, 127).front ().kind == Mk3Command::Kind::stopAll);
+    // the pad mode switches the groove's submodes
+    bridge.handleCc (Mk3Bridge::ccPadMode, 127);
+    CHECK (bridge.subMode () == GrooveSubMode::pad);
+    bridge.handleCc (Mk3Bridge::ccStep, 127);
+    CHECK (bridge.subMode () == GrooveSubMode::step);
+    bridge.handleCc (Mk3Bridge::ccKeyboard, 127);
+    CHECK (bridge.subMode () == GrooveSubMode::mixer);
+    bridge.handleCc (Mk3Bridge::ccChords, 127);
+    CHECK (bridge.subMode () == GrooveSubMode::browser);
+    // shift is the encoder's fine position
+    CHECK (bridge.handleCc (Mk3Bridge::ccShift, 127).empty());
+    CHECK (bridge.shiftHeld ());
+}
+
+TEST (lyngroove190mg_mk3_pad)
+{
+    using namespace lynx::lyngroove;
+    Mk3Bridge bridge;
+    bridge.setGrooveMode (true);
+    bridge.handleCc (Mk3Bridge::ccPadMode, 127);
+    const auto hit = bridge.handlePadNoteOn (48, 100);
+    CHECK (hit.size() == 1);
+    CHECK (hit.front ().kind == Mk3Command::Kind::livePadOn);
+    CHECK (hit.front ().pad == 0);
+    CHECK (hit.front ().vel == 100);
+    // a pad that is not one of the MK3's sixteen leaves the groove alone
+    CHECK (bridge.handlePadNoteOn (60, 100).empty());
+    // a release of a live groove hit answers in groove pad mode
+    const auto release = bridge.handlePadNoteOff (48);
+    CHECK (release.size() == 1);
+    CHECK (release.front ().kind == Mk3Command::Kind::livePadOff);
+}
+
+TEST (lyngroove190mg_mk3_drum_cell_param)
+{
+    using namespace lynx::lyngroove;
+    Mk3Bridge bridge;
+    bridge.setGrooveMode (true);
+    bridge.handleCc (Mk3Bridge::ccPadMode, 127);
+    CHECK (bridge.handleCc (Mk3Bridge::ccVolume, 127).empty()); // no command: the volume button turns the mode on
+    CHECK (bridge.drumCellParamActive);
+    CHECK (bridge.handlePadNoteOn (48, 100).empty()); // OFF -> GAIN: the state moves, the command waits for the encoder
+    CHECK (bridge.drumCellParamState[0] == 1);
+    bridge.handlePadNoteOn (48, 100);
+    CHECK (bridge.drumCellParamState[0] == 2);
+    bridge.handlePadNoteOn (48, 100);
+    CHECK (bridge.drumCellParamState[0] == 3);
+    const auto mute = bridge.handlePadNoteOn (48, 100);
+    CHECK (mute.size() == 1);
+    CHECK (mute.front ().kind == Mk3Command::Kind::mute);
 }

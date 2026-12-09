@@ -1,4 +1,5 @@
 #include "engine/AudioEngine.h"
+#include "core/LynxGroove.h"
 #include "platform/CrashGuard.h" // round 190rp: session steps around the device open
 #include "engine/DeviceGuard.h" // round 190rp: bounded device opens
 #include "engine/SafeWrite.h"
@@ -3936,6 +3937,21 @@ juce::StringArray AudioEngine::getActiveMidiInputs() const
     return names;
 }
 
+std::vector<AudioEngine::MidiInputPort> AudioEngine::getActiveMidiInputsWithPorts() const
+{
+    std::vector<MidiInputPort> out;
+    for (const auto& device : juce::MidiInput::getAvailableDevices())
+    {
+        if (! deviceManager.isMidiInputDeviceEnabled (device.identifier))
+            continue;
+        MidiInputPort p;
+        p.name = device.name;
+        p.port = midiPrefs.input (device.name.toStdString()).port;
+        out.push_back (std::move (p));
+    }
+    return out;
+}
+
 void AudioEngine::setAudioRecordingArmed (bool armed)
 {
     audioArmed = armed;
@@ -6953,6 +6969,20 @@ void AudioEngine::updateAutomationRecording (bool active)
     sessionAutomationPass = sessionMode;
 }
 
+void AudioEngine::setGrooveMode (bool active)
+{
+    grooveBridge_.setGrooveMode (active);
+    sendGrooveFeedback();
+}
+
+std::optional<lynx::lyngroove::Mk3Command> AudioEngine::nextGrooveCommand (int cc, int value)
+{
+    // (round 190mg: the MK3 Groove Machine bridge: the controller's CCs and pads are read into state and turned into
+    // the groove's command while the groove mode is on; nullopt when the groove is off or the event is not the
+    // Groove Machine's own)
+    return grooveBridge_.nextCommand (cc, value);
+}
+
 void AudioEngine::applyControllers()
 {
     ControllerEvent e;
@@ -6967,6 +6997,19 @@ void AudioEngine::applyControllers()
         // Auto detect of the Remote control settings window: controllers, and keys as they are pressed
         if (! isNoteLink (e.cc) || e.value > 0)
             controllerSeen = { e.port, e.channel, e.cc, e.value, controllerSeen.serial + 1 };
+        // round 190mg: while the MK3 Groove Machine mode is on, the Groove Machine's own CCs and pads drive the
+        // groove (live hits, step edits, the groove master volume, gain / pan / mute of a drum cell) through the
+        // bridge, instead of the host's ordinary controller handling
+        const auto groovePort = grooveDevicePort_.load (std::memory_order_relaxed);
+        if ((groovePort < 0 || e.port == groovePort))
+        {
+            if (const auto command = nextGrooveCommand (e.cc, e.value))
+            {
+                onMk3Command (*command);
+                sendGrooveFeedback();
+                continue;
+            }
+        }
         // round 190ef: in MIDI Map Mode a controller moved or a key pressed is caught for the selected control; nothing
         // acts ("MIDI-mappings won't function while you're in MIDI Map Mode", the reference's lesson)
         if (mapMode == remotemap::Mode::midi)
@@ -7171,6 +7214,288 @@ void AudioEngine::applyControllers()
 
     stepLinkSmoothing (changes);
     applyTargetValues (changes);
+}
+
+void AudioEngine::sendGrooveFeedback()
+{
+    // (round 190mg: MK3 LED feedback, modeled after Lanzadera's leds.rs: pads by mode + buttons by state.
+    // Best-effort — sends to the selected MK3 output, or to a Maschine-named input's output.)
+    std::string target = grooveDeviceName_;
+    if (target.empty())
+    {
+        for (const auto& in : getActiveMidiInputsWithPorts())
+        {
+            const auto n = in.name.toStdString();
+            if (n.find ("Maschine") != std::string::npos || n.find ("MK3") != std::string::npos
+                || n.find ("Mikro") != std::string::npos)
+            {
+                target = n;
+                break;
+            }
+        }
+    }
+    if (target.empty())
+        return;
+
+    static constexpr std::array<int, 16> pads { 48, 49, 50, 51, 44, 45, 46, 47, 40, 41, 42, 43, 36, 37, 38, 39 };
+    static constexpr std::array<std::uint8_t, 8> hue { 4, 8, 16, 72, 56, 40, 96, 104 }; // red/orange/yellow/lime/mint/cyan/violet/magenta
+    constexpr std::uint8_t OFF = 0, DIM = 20, WHITE = 120, BLUE = 74, ORANGE = 8, STEP_IDLE = 22;
+
+    auto send = [&] (std::uint8_t status, std::uint8_t d1, std::uint8_t d2) {
+        const std::uint8_t msg[3] { status, d1, d2 };
+        controllerIo.sendTo (target, msg, 3);
+    };
+
+    const bool active = grooveBridge_.grooveMode();
+    const auto sub = grooveBridge_.subMode();
+    const bool playing = transport.playing.load();
+
+    // Resolve the groove pattern and playhead step (for step/pad mirroring, like Lanzadera's leds.rs).
+    const lynx::Pattern* gp = nullptr;
+    int head = -1;
+    if (song.currentPattern >= 0 && song.currentPattern < (int) song.patterns.size())
+    {
+        const auto& p = song.patterns[(std::size_t) song.currentPattern];
+        if (! p.grooveGenre.empty())
+        {
+            gp = &p;
+            const auto len = std::max<std::int64_t> (1, p.lengthTicks);
+            auto pos = transport.positionTicks.load();
+            if (len > 0)
+                pos = std::fmod (std::max (0.0, pos), (double) len);
+            head = juce::jlimit (0, 15, (int) (pos / (double) lynx::ticksPerStep) % 16);
+        }
+    }
+    const int selPad = juce::jlimit (0, lynx::lyngroove::pieceCount - 1,
+                                     grooveBridge_.drumCellSelPad >= 0 ? grooveBridge_.drumCellSelPad : 0);
+
+    // pads
+    for (int i = 0; i < 16; ++i)
+    {
+        std::uint8_t col = OFF;
+        if (active)
+        {
+            if (sub == lynx::lyngroove::GrooveSubMode::pad)
+            {
+                // PAD: kit pads lit by palette; flash white on the playing step (like Lanzadera PAD mode)
+                col = (i < 8) ? hue[(std::size_t) i] : DIM;
+                if (playing && gp != nullptr && head >= 0 && i < lynx::lyngroove::pieceCount)
+                {
+                    int ch = -1;
+                    for (int c = 0; c < (int) song.channels.size(); ++c)
+                    {
+                        const auto& cd = song.channels[(std::size_t) c];
+                        if (cd.groovePattern == song.currentPattern && cd.groovePiece == i) { ch = c; break; }
+                    }
+                    if (ch >= 0 && gp->hasStep (ch, head))
+                        col = WHITE;
+                }
+            }
+            else if (sub == lynx::lyngroove::GrooveSubMode::step)
+            {
+                // STEP: show selected piece's 16 steps + playhead (like Lanzadera EVENT/STEP)
+                bool on = false;
+                if (gp != nullptr)
+                {
+                    int ch = -1;
+                    for (int c = 0; c < (int) song.channels.size(); ++c)
+                    {
+                        const auto& cd = song.channels[(std::size_t) c];
+                        if (cd.groovePattern == song.currentPattern && cd.groovePiece == selPad) { ch = c; break; }
+                    }
+                    if (ch >= 0)
+                        on = gp->hasStep (ch, i);
+                }
+                const bool isHead = playing && head == i;
+                if (isHead)
+                    col = WHITE;
+                else if (on)
+                    col = BLUE;
+                else
+                    col = STEP_IDLE;
+            }
+            else if (sub == lynx::lyngroove::GrooveSubMode::mixer)
+            {
+                // MIXER: selected piece white, others cyan/blue
+                if (i == selPad)
+                    col = WHITE;
+                else if (i < lynx::lyngroove::pieceCount)
+                    col = BLUE;
+                else
+                    col = DIM;
+            }
+            else
+            {
+                col = DIM;
+            }
+        }
+        send (col > 0 ? 0x90 : 0x80, (std::uint8_t) pads[(std::size_t) i], col);
+    }
+
+    // buttons (CC 20..60): DIM when idle, ON when active
+    auto b = [&] (int cc, bool on) { send (0xB0, (std::uint8_t) cc, on ? 127 : 42); };
+    b (20, active); // MASCHINE / groove active indicator
+    b (42, playing);
+    b (44, ! playing);
+    b (47, active && sub == lynx::lyngroove::GrooveSubMode::pad);
+    b (50, active && sub == lynx::lyngroove::GrooveSubMode::step);
+    b (48, active && sub == lynx::lyngroove::GrooveSubMode::mixer);
+    b (49, active && sub == lynx::lyngroove::GrooveSubMode::browser);
+    b (52, active && sub == lynx::lyngroove::GrooveSubMode::pad);
+    b (23, active && grooveBridge_.drumCellParamActive);
+}
+
+void AudioEngine::onMk3Command (const lynx::lyngroove::Mk3Command& command)
+{
+    // (round 190mg: the MK3 Groove Machine's command: play the groove, live-hit a piece, edit a step, move the master
+    // volume… The window's own controls and this one share the same bridge and the same pattern state.)
+    using Mk3 = lynx::lyngroove::Mk3Command;
+    const auto pattern = command.pattern >= 0 ? command.pattern : song.currentPattern;
+    auto grooveChannel = [&] (int piece) -> int {
+        if (pattern < 0 || pattern >= (int) song.patterns.size())
+            return -1;
+        for (int ch = 0; ch < (int) song.channels.size(); ++ch)
+        {
+            const auto& c = song.channels[(std::size_t) ch];
+            if (c.groovePattern == pattern && c.groovePiece == piece)
+                return ch;
+        }
+        return -1;
+    };
+
+    switch (command.kind)
+    {
+        case Mk3::Kind::livePadOn:
+        case Mk3::Kind::livePadOff:
+        {
+            const bool on = command.kind == Mk3::Kind::livePadOn;
+            const int pad = juce::jlimit (0, lynx::lyngroove::pieceCount - 1, command.pad);
+            const int channel = grooveChannel (pad);
+            if (channel >= 0)
+                sendLiveNote (channel, lynx::lyngroove::pieceInfo (pad).note,
+                              on ? juce::jlimit (0.01f, 1.0f, command.vel / 127.0f) : 0.0f, on);
+            break;
+        }
+        case Mk3::Kind::stepEdit:
+        {
+            // Toggle the groove step for the selected piece in the groove pattern (pattern space: channel = groove channel).
+            const int pad = juce::jlimit (0, lynx::lyngroove::pieceCount - 1, command.pad >= 0 ? command.pad : command.piece);
+            const int channel = grooveChannel (pad);
+            const int step = juce::jmax (0, command.step);
+            if (channel >= 0 && pattern >= 0 && pattern < (int) song.patterns.size())
+                editSong ([pattern, channel, step] (Song& s) {
+                    if (pattern >= 0 && pattern < (int) s.patterns.size())
+                        s.patterns[(std::size_t) pattern].toggleStep (channel, step);
+                });
+            break;
+        }
+        case Mk3::Kind::gain:
+        case Mk3::Kind::pan:
+        case Mk3::Kind::mute:
+        case Mk3::Kind::toggleSolo:
+        {
+            // Drum-cell params: apply to the groove channel of the selected pad when present.
+            const int pad = juce::jlimit (0, lynx::lyngroove::pieceCount - 1, command.pad >= 0 ? command.pad : command.track);
+            const int channel = grooveChannel (pad);
+            if (channel < 0 || channel >= (int) song.channels.size())
+                break;
+            const float value = command.value;
+            editSong ([channel, kind = command.kind, value] (Song& s) {
+                if (channel < 0 || channel >= (int) s.channels.size())
+                    return;
+                auto& c = s.channels[(std::size_t) channel];
+                if (kind == Mk3::Kind::gain)
+                    c.volume = juce::jlimit (0.0f, 2.0f, c.volume + value);
+                else if (kind == Mk3::Kind::pan)
+                    c.pan = juce::jlimit (-1.0f, 1.0f, c.pan + value);
+                else if (kind == Mk3::Kind::mute || kind == Mk3::Kind::toggleSolo)
+                    c.muted = ! c.muted;
+            });
+            break;
+        }
+        case Mk3::Kind::grooveMasterVolume:
+        {
+            const float value = juce::jlimit (0.0f, 1.6f, command.value);
+            editSong ([value] (Song& s) { s.mainVolume = value; }, false);
+            break;
+        }
+        case Mk3::Kind::selectTrack:
+        {
+            const int next = juce::jlimit (0, juce::jmax (0, (int) song.patterns.size() - 1), command.track >= 0 ? command.track : song.currentPattern + command.delta);
+            editSong ([next] (Song& s) { s.currentPattern = next; }, false);
+            break;
+        }
+        case Mk3::Kind::tapTempo:
+        {
+            const auto now = juce::Time::getMillisecondCounterHiRes() / 1000.0;
+            if (grooveTapCount >= 1 && (now - grooveTapLast) > 0.1 && (now - grooveTapLast) < 2.5)
+            {
+                const auto interval = now - grooveTapLast;
+                const double bpm = juce::jlimit (20.0, 522.0, 60.0 / interval);
+                editSong ([bpm] (Song& s) { s.bpm = bpm; }, false);
+            }
+            grooveTapLast = now;
+            ++grooveTapCount;
+            break;
+        }
+        case Mk3::Kind::toggleArranger:
+            editSong ([] (Song& s) { s.mode = s.mode == PlayMode::pattern ? PlayMode::song : PlayMode::pattern; }, false);
+            break;
+        case Mk3::Kind::addMarker:
+        {
+            const double tick = songPlayheadTicks();
+            editSong ([pattern, tick] (Song& s) {
+                if (pattern < 0 || pattern >= (int) s.patterns.size())
+                    return;
+                Marker marker;
+                marker.tick = (std::int64_t) std::max (0.0, tick);
+                marker.name = "MK3";
+                s.patterns[(std::size_t) pattern].markers.push_back (marker);
+            });
+            break;
+        }
+        case Mk3::Kind::markerNext:
+            ++grooveBridge_.grooveMarker;
+            break;
+        case Mk3::Kind::markerPrev:
+            if (grooveBridge_.grooveMarker > 0)
+                --grooveBridge_.grooveMarker;
+            break;
+        case Mk3::Kind::stopClip:
+        {
+            launcher::Command cmd;
+            cmd.type = launcher::Command::Type::stopTrack;
+            cmd.track = command.track;
+            launcherCommand (cmd);
+            break;
+        }
+        case Mk3::Kind::launchClip:
+        {
+            launcher::Command cmd;
+            cmd.type = launcher::Command::Type::launch;
+            cmd.track = command.track;
+            cmd.scene = command.scene;
+            launcherCommand (cmd);
+            break;
+        }
+        case Mk3::Kind::sceneLaunch:
+        {
+            launcher::Command cmd;
+            cmd.type = launcher::Command::Type::launchScene;
+            cmd.scene = command.scene;
+            launcherCommand (cmd);
+            break;
+        }
+        case Mk3::Kind::play:
+            play();
+            break;
+        case Mk3::Kind::stop:
+        case Mk3::Kind::stopAll:
+            stop();
+            break;
+        case Mk3::Kind::none:
+            break;
+    }
 }
 
 void AudioEngine::applyTargetValues (const std::vector<std::pair<AutomationTarget, float>>& changes)

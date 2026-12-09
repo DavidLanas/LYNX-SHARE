@@ -268,6 +268,22 @@ public:
         sendButton.setButtonText (tr ("Send to Playlist"));
         sendButton.onClick = [this] { send(); };
         ui::setHint (sendButton, tr ("Places the beat's pattern in the Playlist at the playhead; the beat stays editable"));
+        mk3Button.setButtonText (tr ("MK3 Groove"));
+        mk3Button.setClickingTogglesState (true);
+        mk3Button.setToggleState (engine.grooveMode(), juce::dontSendNotification);
+        mk3Button.onClick = [this] {
+            engine.setGrooveMode (mk3Button.getToggleState());
+            updateMk3Info();
+        };
+        ui::setHint (mk3Button, tr ("Modo Groove Machine (MK3): con esto activo, los pads y controles del MK3 tocan y editan el groove"));
+        mk3Button.setWantsKeyboardFocus (false);
+        addAndMakeVisible (mk3Button);
+
+        mk3InputBox.onChange = [this] { applyMk3InputSelection(); };
+        ui::setHint (mk3InputBox, tr ("Entrada MIDI que controla el Groove (MK3). \"Cualquier entrada\" acepta todas."));
+        addAndMakeVisible (mk3InputBox);
+        refreshMk3Inputs();
+
         for (auto* b : std::initializer_list<juce::Component*> { &newBeatButton, &previewButton, &sendButton })
         {
             b->setWantsKeyboardFocus (false);
@@ -287,6 +303,11 @@ public:
         info.setColour (juce::Label::textColourId, theme::colour::textSecondary);
         info.setJustificationType (juce::Justification::centredLeft);
         addAndMakeVisible (info);
+
+        mk3Info.setFont (theme::font (theme::type::small));
+        mk3Info.setColour (juce::Label::textColourId, theme::colour::textSecondary);
+        mk3Info.setJustificationType (juce::Justification::centredRight);
+        addAndMakeVisible (mk3Info);
 
         addAndMakeVisible (grid);
 
@@ -338,6 +359,10 @@ public:
         line.removeFromLeft (10);
         barsLabel.setBounds (line.removeFromLeft (34));
         barsBox.setBounds (line.removeFromLeft (64));
+        line.removeFromLeft (12);
+        mk3Button.setBounds (line.removeFromLeft (96));
+        line.removeFromLeft (6);
+        mk3InputBox.setBounds (line.removeFromLeft (210));
         r.removeFromTop (6);
 
         line = r.removeFromTop (24);
@@ -359,7 +384,9 @@ public:
             modifiers[(std::size_t) bit].setBounds (cell);
         }
         r.removeFromTop (6);
-        info.setBounds (r.removeFromBottom (20));
+        auto bottom = r.removeFromBottom (20);
+        mk3Info.setBounds (bottom.removeFromRight (220));
+        info.setBounds (bottom);
         r.removeFromBottom (6);
         grid.setBounds (r);
     }
@@ -438,6 +465,81 @@ private:
         return engine.getTransport().playing.load() && p >= 0 && song.mode == PlayMode::pattern && song.currentPattern == p;
     }
 
+    void refreshMk3Inputs()
+    {
+        const auto inputs = engine.getActiveMidiInputsWithPorts();
+        juce::String fp;
+        for (const auto& in : inputs)
+            fp += in.name + "|" + juce::String (in.port) + ";";
+        const auto selectedPort = engine.grooveDevicePort();
+        fp += "#" + juce::String (selectedPort);
+        if (fp == mk3InputsFingerprint)
+            return;
+        mk3InputsFingerprint = fp;
+        mk3InputPorts.clear();
+        mk3InputBox.clear (juce::dontSendNotification);
+        mk3InputBox.addItem (tr ("Cualquier entrada MIDI"), 1);
+        int id = 2;
+        int toSelect = 1;
+        for (const auto& in : inputs)
+        {
+            mk3InputBox.addItem (in.name + " (puerto " + juce::String (in.port) + ")", id);
+            mk3InputPorts.push_back ({ id, in.port });
+            if (selectedPort >= 0 && in.port == selectedPort)
+                toSelect = id;
+            ++id;
+        }
+        mk3InputBox.setSelectedId (toSelect, juce::dontSendNotification);
+    }
+
+    void applyMk3InputSelection()
+    {
+        const auto id = mk3InputBox.getSelectedId();
+        if (id <= 1)
+        {
+            engine.setGrooveDevicePort (-1);
+            engine.setGrooveDeviceName ({});
+            engine.sendGrooveFeedback();
+            return;
+        }
+        for (const auto& it : mk3InputPorts)
+            if (it.first == id)
+            {
+                engine.setGrooveDevicePort (it.second);
+                // store name for feedback (best-effort)
+                const auto inputs = engine.getActiveMidiInputsWithPorts();
+                for (const auto& in : inputs)
+                    if (in.port == it.second)
+                        engine.setGrooveDeviceName (in.name.toStdString());
+                engine.sendGrooveFeedback();
+                return;
+            }
+        engine.setGrooveDevicePort (-1);
+        engine.setGrooveDeviceName ({});
+        engine.sendGrooveFeedback();
+    }
+
+    void updateMk3Info()
+    {
+        const bool on = engine.grooveMode();
+        mk3Button.setToggleState (on, juce::dontSendNotification);
+        if (! on)
+        {
+            mk3Info.setText (tr ("MK3: apagado"), juce::dontSendNotification);
+            return;
+        }
+        const auto& b = engine.grooveBridge();
+        juce::String mode;
+        switch (b.subMode())
+        {
+            case lynx::lyngroove::GrooveSubMode::pad:     mode = "Pad"; break;
+            case lynx::lyngroove::GrooveSubMode::step:    mode = "Step"; break;
+            case lynx::lyngroove::GrooveSubMode::mixer:   mode = "Mixer"; break;
+            case lynx::lyngroove::GrooveSubMode::browser: mode = "Browser"; break;
+        }
+        mk3Info.setText (tr ("MK3: activo") + " · " + mode, juce::dontSendNotification);
+    }
+
     void updateInfo()
     {
         const auto& song = engine.getSong();
@@ -447,6 +549,7 @@ private:
                       juce::dontSendNotification);
         sendButton.setEnabled (p >= 0);
         previewButton.setButtonText (isPreviewing() ? tr ("Stop") : tr ("Preview"));
+        updateMk3Info();
     }
 
     // What the window last showed: the async change that follows one of its own edits finds it unchanged and does not
@@ -555,6 +658,10 @@ private:
             lastPreviewing = playing;
             updateInfo();
         }
+        refreshMk3Inputs();
+        updateMk3Info();
+        if (engine.grooveMode())
+            engine.sendGrooveFeedback();
     }
 
     void refresh()
@@ -594,8 +701,12 @@ private:
     juce::Label densityLabel, accentLabel;
     std::array<juce::ToggleButton, 9> modifiers;
     juce::TextButton newBeatButton, previewButton, sendButton;
-    juce::Label info;
+    juce::TextButton mk3Button;
+    juce::ComboBox mk3InputBox;
+    juce::Label info, mk3Info;
     GrooveGrid grid;
+    std::vector<std::pair<int, int>> mk3InputPorts; // combo id -> MIDI port
+    juce::String mk3InputsFingerprint;
     juce::String shown;
     bool refreshing = false;
     bool lastPreviewing = false;

@@ -168,6 +168,7 @@ add_library(lynx_core STATIC
     src/core/LynxGroove.cpp
     src/core/LynxGrooveGenres.cpp
     src/core/LynxGrooveSong.cpp
+    src/core/LynxGrooveController.cpp
     src/core/SimpleTracks.cpp
     src/core/SimplePads.cpp
     src/core/SimpleSteps.cpp

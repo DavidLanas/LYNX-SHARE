@@ -43,6 +43,8 @@ public:
     // Each timer tick: the queued messages into the sessions, then what changed back to the devices. `learning`:
     // a MIDI learn was waiting this tick, so controller moves made the link and are not also run by the profile.
     void pump (bool learning);
+    // Sends raw MIDI bytes to the output port of the named input device (used by groove MK3 feedback).
+    void sendTo (const std::string& input, const std::uint8_t* bytes, std::size_t size) { send (input, bytes, size); }
     // Instead of the output ports (tests, --snapshot).
     std::function<void (const std::string& input, const std::uint8_t* bytes, std::size_t size)> onSend;
 

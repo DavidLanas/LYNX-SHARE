@@ -52,6 +52,7 @@
 #include "core/PluginWarmup.h"
 #include "core/SnapshotExchange.h"
 #include "core/Song.h"
+#include "core/LynxGrooveController.h" // round 190mg: the MK3 Groove Machine bridge (the controller side of the MK3 -> groove)
 #include "engine/PluginHost.h"
 #include "engine/RenderStream.h"
 #include "engine/SampleLibrary.h"
@@ -905,6 +906,8 @@ public:
     // MIDI inputs: every device is enabled and plays the selected channels unless the MIDI settings say otherwise
     // (Settings › MIDI: device off, one MIDI channel only, a fixed Channel Rack channel; velocity curve; pickup).
     juce::StringArray getActiveMidiInputs() const;
+    struct MidiInputPort { juce::String name; int port = -1; };
+    std::vector<MidiInputPort> getActiveMidiInputsWithPorts() const;
     // Counts the messages received from the enabled MIDI inputs (the toolbar's MIDI activity light).
     std::uint32_t getMidiActivity() const noexcept { return midiActivity.load (std::memory_order_relaxed); }
     // round 190ld (Simple › Finish, details DS-44): a gain on what the device plays only (never in a render or an
@@ -1010,6 +1013,27 @@ public:
     static juce::File controllerProfilesFolder();
     // Reads the profiles again (Settings › MIDI "Refresh device list") and moves the devices to them.
     void reloadControllerProfiles();
+    // Round 190mg: the MK3 Groove Machine bridge (core/LynxGrooveController.h): while the groove mode is on, the
+    // controller's CCs and pads drive the groove (live hits, step edits, the groove master volume, gain / pan / mute of
+    // a drum cell) through the bridge, instead of the host's ordinary controller handling. The window and the engine
+    // share it, so a controller can drive the groove with its own surface.
+    lynx::lyngroove::Mk3Bridge& grooveBridge() noexcept { return grooveBridge_; }
+    const lynx::lyngroove::Mk3Bridge& grooveBridge() const noexcept { return grooveBridge_; }
+    void setGrooveMode (bool active);
+    bool grooveMode() const noexcept { return grooveBridge_.grooveMode(); }
+    // Optional MK3 input filter: -1 = any MIDI input, else only events from this device port drive the groove.
+    void setGrooveDevicePort (int port) noexcept { grooveDevicePort_.store (port, std::memory_order_relaxed); }
+    int grooveDevicePort() const noexcept { return grooveDevicePort_.load (std::memory_order_relaxed); }
+    void setGrooveDeviceName (const std::string& name) { grooveDeviceName_ = name; }
+    const std::string& grooveDeviceName() const noexcept { return grooveDeviceName_; }
+    // The one command the next controller event of the Groove Machine maps to, while the groove mode is on (nullopt
+    // when the groove is off or the event is not one of the Groove Machine's); the pad handlers consume the drum-cell
+    // parameter state, so the bridge's own handlers are not const
+    std::optional<lynx::lyngroove::Mk3Command> nextGrooveCommand (int cc, int value);
+    // The MK3 Groove Machine's command: play the groove, live-hit a piece, edit a step, move the master volume…
+    void onMk3Command (const lynx::lyngroove::Mk3Command& command);
+    // Sends MK3 LED feedback (pads + buttons) for the current groove mode/submode.
+    void sendGrooveFeedback();
     // Values for parameters as a MIDI link sets them: one edit outside the undo history; plugin parameters go to the
     // plugin.
     void applyTargetValues (const std::vector<std::pair<AutomationTarget, float>>& changes);
@@ -1630,6 +1654,13 @@ private:
     std::array<std::atomic<std::uint64_t>, 2> linkedNotes {};
     AutomationTarget learning;
     ControllerSeen controllerSeen;
+    // round 190mg: the MK3 Groove Machine bridge (core/LynxGrooveController.h): the controller's CCs and pads are read
+    // into state and turned into groove commands while the groove mode is on (the window and the engine share it)
+    lynx::lyngroove::Mk3Bridge grooveBridge_; // (the controller side of the MK3 -> groove integration)
+    std::atomic<int> grooveDevicePort_ { -1 }; // (round 190mg: -1 = any MIDI input drives the groove)
+    std::string grooveDeviceName_;              // (round 190mg: selected MK3 input name; empty = any)
+    double grooveTapLast = 0.0;   // (round 190mg: the MK3 Groove's tap tempo: the last interval between two taps)
+    int grooveTapCount = 0;        // (round 190mg)
     // round 190ef: the map mode, the control it caught, and each controller's last value (a button's press / release)
     remotemap::Mode mapMode = remotemap::Mode::off;
     std::optional<remotemap::MidiControl> mapCaptured;
